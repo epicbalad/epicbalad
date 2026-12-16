@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EpicAnime OTT</title>
+  <link rel="stylesheet" href="src/styles/main.css" />
+</head>
+<body oncontextmenu="return false;">
+  <header class="ott-topbar">
+    <div class="ott-logo" id="brandLogo">EpicAnime <span>OTT</span></div>
+    <nav class="ott-nav-tabs" id="navTabs" role="tablist"></nav>
+    <div class="ott-right-tools">
+      <div class="ott-search-wrap">
+        <input type="search" id="ottSearch" placeholder="Search episodes..." />
+      </div>
+      <span style="font-size:0.8rem;color:var(--ott-gold);" id="quotaBadge">Free: 0/10</span>
+      <div id="accountBox"></div>
+    </div>
+  </header>
+
+  <div class="ott-subtab-bar" id="subtabBar" style="display:none;"></div>
+
+  <section class="ott-hero-stage" id="heroStage">
+    <div class="ott-hero-content">
+      <span class="ott-badge-tag" id="heroBadge">FEATURED</span>
+      <h1 class="ott-hero-title" id="heroTitle">Loading...</h1>
+      <div class="ott-hero-meta" id="heroMeta"></div>
+      <p class="ott-hero-synopsis" id="heroSynopsis"></p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button class="btn-watch" id="heroWatchBtn">▶ Watch Featured</button>
+        <button class="btn-list" onclick="openAuthModal()">👤 Login / Member Code</button>
+      </div>
+    </div>
+  </section>
+
+  <main class="ott-shell" id="contentArea"></main>
+
+  <dialog class="ott-player-modal" id="playerModal" onclose="document.getElementById('videoPlayer').pause()">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong id="playerTitle">Now Playing</strong>
+      <button class="ott-subtab" onclick="document.getElementById('playerModal').close()">✕ Close</button>
+    </div>
+    <video
+      class="ott-video-element"
+      id="videoPlayer"
+      controls
+      controlsList="nodownload noremoteplayback"
+      disablePictureInPicture
+      oncontextmenu="return false;"
+    ></video>
+  </dialog>
+
+  <dialog class="ott-auth-modal" id="authModal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <strong>Member Sign-In & Full Access</strong>
+      <button class="ott-subtab" onclick="document.getElementById('authModal').close()">✕</button>
+    </div>
+    <p style="font-size:0.84rem;color:var(--ott-muted);margin-bottom:10px;">
+      Register/login with your email or enter member code (<code id="hintCode"></code>) to watch beyond the 10-episode preview.
+    </p>
+    <label style="font-size:0.8rem;">Email</label>
+    <input class="field" type="email" id="authEmail" placeholder="you@example.com" />
+    <label style="font-size:0.8rem;">Password</label>
+    <input class="field" type="password" id="authPass" placeholder="Create or enter password" />
+    <label style="font-size:0.8rem;">Member Pass Code (optional)</label>
+    <input class="field" type="text" id="authCode" placeholder="Enter member pass code" />
+    <div style="display:flex;gap:10px;">
+      <button class="btn-watch" onclick="registerOrLogin()">Save & Unlock</button>
+      <button class="btn-list" onclick="document.getElementById('authModal').close()">Cancel</button>
+    </div>
+  </dialog>
+
+  <script>
+    let settings, catalog, activeTab = 'home', activeSubtab = null;
+
+    async function init() {
+      settings = await (await fetch('src/config/site_settings.json')).json();
+      catalog = await (await fetch('src/config/catalog.json')).json();
+      document.getElementById('brandLogo').innerHTML = `${settings.brand_name} <span>${settings.brand_badge}</span>`;
+      document.title = `${settings.brand_name} ${settings.brand_badge}`;
+      document.getElementById('hintCode').textContent = settings.member_code || 'EPIC2026';
+      renderAccountUI();
+      renderMainTabs();
+      renderHero();
+      renderView();
+      document.getElementById('ottSearch').addEventListener('input', renderView);
+    }
+
+    function getUser() { return JSON.parse(localStorage.getItem('ott_user') || 'null'); }
+    function getWatched() { return JSON.parse(localStorage.getItem('ott_watched') || '[]'); }
+    function isUnlocked() {
+      const u = getUser();
+      return !!(u && (u.unlocked || u.email));
+    }
+
+    function renderAccountUI() {
+      const u = getUser();
+      const watched = getWatched();
+      const limit = settings.free_episode_limit || 10;
+      document.getElementById('quotaBadge').textContent = isUnlocked()
+        ? 'Member Access: Active'
+        : `Free Preview: ${watched.length}/${limit}`;
+      const box = document.getElementById('accountBox');
+      if (u && u.email) {
+        box.innerHTML = `<span style="font-size:0.82rem;margin-right:6px;">${u.email}</span><button class="ott-subtab" onclick="logout()">Logout</button>`;
+      } else {
+        box.innerHTML = `<button class="btn-watch" style="padding:6px 14px;font-size:0.82rem;" onclick="openAuthModal()">Login / Register</button>`;
+      }
+    }
+
+    function openAuthModal() { document.getElementById('authModal').showModal(); }
+
+    async function hashPass(pw) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pw));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function registerOrLogin() {
+      const email = document.getElementById('authEmail').value.trim();
+      const pass = document.getElementById('authPass').value;
+      const code = document.getElementById('authCode').value.trim();
+      if (!email || !pass) { alert('Please enter both email and password.'); return; }
+      const hash = await hashPass(pass);
+      const unlocked = !settings.member_code || code === settings.member_code || !!email;
+      localStorage.setItem('ott_user', JSON.stringify({ email, hash, unlocked }));
+      document.getElementById('authModal').close();
+      renderAccountUI();
+    }
+
+    function logout() {
+      localStorage.removeItem('ott_user');
+      renderAccountUI();
+    }
+
+    function getAllTabs() {
+      const seriesTabs = (catalog.series || []).map(s => ({ id: s.id, label: s.label }));
+      return [{ id: 'home', label: 'Home' }, ...seriesTabs];
+    }
+
+    function renderMainTabs() {
+      const nav = document.getElementById('navTabs');
+      nav.innerHTML = getAllTabs().map(t =>
+        `<button class="ott-tab ${t.id === activeTab ? 'active' : ''}" onclick="selectMainTab('${t.id}')">${t.label}</button>`
+      ).join('');
+    }
+
+    function selectMainTab(tabId) {
+      activeTab = tabId;
+      const sObj = (catalog.series || []).find(s => s.id === tabId);
+      activeSubtab = (sObj && sObj.subtabs && sObj.subtabs.length > 1) ? sObj.subtabs[0].id : null;
+      renderMainTabs();
+      renderSubtabs();
+      renderView();
+    }
+
+    function renderSubtabs() {
+      const bar = document.getElementById('subtabBar');
+      const sObj = (catalog.series || []).find(s => s.id === activeTab);
+      if (!sObj || !sObj.subtabs || sObj.subtabs.length <= 1) {
+        bar.style.display = 'none';
+        return;
+      }
+      bar.style.display = 'flex';
+      bar.innerHTML = sObj.subtabs.map(st =>
+        `<button class="ott-subtab ${st.id === activeSubtab ? 'active' : ''}" onclick="activeSubtab='${st.id}';renderSubtabs();renderView();">${st.label} (${st.episodes.length})</button>`
+      ).join('');
+    }
+
+    function renderHero() {
+      const s = (catalog.hero_slides || [])[0];
+      if (!s) return;
+      document.getElementById('heroStage').style.background = s.backdrop_gradient || 'var(--ott-surface)';
+      document.getElementById('heroBadge').textContent = s.badge || 'FEATURED';
+      document.getElementById('heroTitle').textContent = s.title || 'EpicAnime';
+      document.getElementById('heroMeta').textContent = s.meta || '';
+      document.getElementById('heroSynopsis').textContent = s.synopsis || '';
+      document.getElementById('heroWatchBtn').onclick = () => playEpisode({ id: s.id, title: s.title, video_url: s.video_url });
+    }
+
+    function renderView() {
+      const q = document.getElementById('ottSearch').value.trim().toLowerCase();
+      const area = document.getElementById('contentArea');
+
+      if (activeTab === 'home') {
+        const rails = (catalog.series || []).map(s => {
+          const allEps = (s.subtabs || []).flatMap(st => st.episodes.map(ep => ({ ...ep, tag: st.label === 'All Episodes' ? s.label : st.label })));
+          const filtered = allEps.filter(ep => !q || ep.title.toLowerCase().includes(q) || s.label.toLowerCase().includes(q));
+          return `<section class="ott-rail">
+            <div class="ott-rail-header">
+              <h2 class="ott-rail-title">${s.label} (${allEps.length})</h2>
+              <button class="ott-subtab" onclick="selectMainTab('${s.id}')">Open ${s.label} Tab →</button>
+            </div>
+            <div class="ott-rail-track">
+              ${filtered.map(epCard).join('') || `<p style="color:var(--ott-muted);font-size:0.88rem;">Upload <code>.mp4</code> files into <code>${s.folder}/</code> on GitHub and commit to <code>main</code> to populate episodes here.</p>`}
+            </div>
+          </section>`;
+        });
+        area.innerHTML = rails.join('');
+        return;
+      }
+
+      const sObj = (catalog.series || []).find(s => s.id === activeTab);
+      if (!sObj) { area.innerHTML = ''; return; }
+      const sub = activeSubtab
+        ? (sObj.subtabs || []).find(st => st.id === activeSubtab)
+        : (sObj.subtabs || [])[0];
+      const eps = (sub ? sub.episodes : []).filter(ep => !q || ep.title.toLowerCase().includes(q));
+      area.innerHTML = `<section class="ott-rail">
+        <div class="ott-rail-header">
+          <h2 class="ott-rail-title">${sObj.label}${sub && sub.label !== 'All Episodes' ? ' — ' + sub.label : ''} (${eps.length})</h2>
+        </div>
+        <div class="ott-rail-track">
+          ${eps.map(epCard).join('') || `<p style="color:var(--ott-muted);font-size:0.88rem;">No <code>.mp4</code> files found in <code>${sObj.folder}/</code> yet. Upload episodes there on GitHub to populate this tab automatically.</p>`}
+        </div>
+      </section>`;
+    }
+
+    function epCard(ep) {
+      const enc = encodeURIComponent(JSON.stringify(ep));
+      return `<article class="ott-poster-card" onclick="playEpisode(JSON.parse(decodeURIComponent('${enc}')))">
+        <span class="ott-platform-pill">${ep.tag || ('EP ' + (ep.number || ''))}</span>
+        <div>
+          <div class="ott-card-title">${ep.title}</div>
+          <div class="ott-card-sub">${ep.filename || 'Click to stream'}</div>
+        </div>
+      </article>`;
+    }
+
+    function playEpisode(ep) {
+      const limit = settings.free_episode_limit || 10;
+      const watched = getWatched();
+      if (!isUnlocked() && !watched.includes(ep.id) && watched.length >= limit) {
+        openAuthModal();
+        return;
+      }
+      if (!watched.includes(ep.id)) {
+        watched.push(ep.id);
+        localStorage.setItem('ott_watched', JSON.stringify(watched));
+        renderAccountUI();
+      }
+      document.getElementById('playerTitle').textContent = ep.title;
+      const v = document.getElementById('videoPlayer');
+      v.src = ep.video_url;
+      document.getElementById('playerModal').showModal();
+      v.play().catch(() => {});
+    }
+
+    init();
+  </script>
+</body>
+</html>
