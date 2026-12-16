@@ -1,0 +1,175 @@
+name: Sync EPIC_Series & Deploy Pages
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-epic-series"
+  cancel-in-progress: false
+
+jobs:
+  sync-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Auto-generate src/config/catalog.json from EPIC_Series/*
+        run: |
+          python3 - <<'EOF'
+          import json, re
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          video_exts = {'.mp4', '.webm', '.mov', '.m4v', '.ogg'}
+          settings_path = Path('src/config/site_settings.json')
+          out_path = Path('src/config/catalog.json')
+
+          settings = json.loads(settings_path.read_text(encoding='utf-8')) if settings_path.exists() else {}
+          master_name = settings.get('master_folder', 'EPIC_Series')
+          master_dir = Path(master_name)
+
+          def slugify(text: str) -> str:
+              s = re.sub(r'[^a-zA-Z0-9]+', '-', text.strip().lower()).strip('-')
+              return s or 'series'
+
+          def clean_episode_title(stem: str) -> str:
+              return re.sub(r'[_]+', ' ', stem).strip()
+
+          series_list = []
+          all_episodes = []
+
+          if master_dir.exists() and master_dir.is_dir():
+              series_dirs = sorted(
+                  [d for d in master_dir.iterdir() if d.is_dir() and not d.name.startswith('.')],
+                  key=lambda d: d.name.lower()
+              )
+              for sdir in series_dirs:
+                  series_label = sdir.name  # Exact folder name (e.g., ALEXANDER, ILLIAD, ODESSEY, PERICLIS)
+                  series_id = slugify(series_label)
+                  subtabs = []
+
+                  # Direct videos inside EPIC_Series/<SERIES_NAME>/
+                  direct_videos = sorted(
+                      [f for f in sdir.iterdir() if f.is_file() and f.suffix.lower() in video_exts],
+                      key=lambda f: f.name.lower()
+                  )
+                  if direct_videos:
+                      eps = []
+                      for idx, vf in enumerate(direct_videos, 1):
+                          ep = {
+                              'id': f"{series_id}-ep-{idx:03d}-{slugify(vf.stem)}",
+                              'number': idx,
+                              'title': clean_episode_title(vf.stem),
+                              'filename': vf.name,
+                              'video_url': vf.as_posix()
+                          }
+                          eps.append(ep)
+                          all_episodes.append({**ep, 'series_id': series_id, 'series_label': series_label, 'subtab_label': 'All Episodes'})
+                      subtabs.append({
+                          'id': 'all-episodes',
+                          'label': 'All Episodes',
+                          'episodes': eps
+                      })
+
+                  # Nested batch/volume folders inside EPIC_Series/<SERIES_NAME>/<SUBFOLDER>/
+                  nested_dirs = sorted(
+                      [d for d in sdir.iterdir() if d.is_dir() and not d.name.startswith('.')],
+                      key=lambda d: d.name.lower()
+                  )
+                  for ndir in nested_dirs:
+                      nested_videos = sorted(
+                          [f for f in ndir.rglob('*') if f.is_file() and f.suffix.lower() in video_exts],
+                          key=lambda f: f.as_posix().lower()
+                      )
+                      eps = []
+                      for idx, vf in enumerate(nested_videos, 1):
+                          ep = {
+                              'id': f"{series_id}-{slugify(ndir.name)}-{idx:03d}-{slugify(vf.stem)}",
+                              'number': idx,
+                              'title': clean_episode_title(vf.stem),
+                              'filename': vf.name,
+                              'video_url': vf.as_posix()
+                          }
+                          eps.append(ep)
+                          all_episodes.append({**ep, 'series_id': series_id, 'series_label': series_label, 'subtab_label': ndir.name})
+                      subtabs.append({
+                          'id': slugify(ndir.name),
+                          'label': ndir.name,
+                          'episodes': eps
+                      })
+
+                  if not subtabs:
+                      subtabs.append({'id': 'all-episodes', 'label': 'All Episodes', 'episodes': []})
+
+                  series_list.append({
+                      'id': series_id,
+                      'label': series_label,
+                      'folder': sdir.as_posix(),
+                      'subtabs': subtabs
+                  })
+
+          hero_slides = []
+          if all_episodes:
+              first = all_episodes[0]
+              hero_slides.append({
+                  'id': 'hero-latest',
+                  'title': f"{first['series_label']} — {first['title']}",
+                  'badge': f"FEATURED • {first['series_label']}",
+                  'meta': f"{len(series_list)} Story Series • {len(all_episodes)} Total Episodes",
+                  'synopsis': 'Automatically synced from your EPIC_Series folders on GitHub.',
+                  'backdrop_gradient': 'linear-gradient(120deg, #1e1b4b 0%, #312e81 45%, #0f172a 100%)',
+                  'video_url': first['video_url']
+              })
+          else:
+              names = " • ".join(s['label'] for s in series_list) or "EPIC_Series"
+              hero_slides.append({
+                  'id': 'hero-epic-series',
+                  'title': f"{settings.get('brand_name', 'EpicAnime')} — Classical & Mythic Series",
+                  'badge': 'AUTO-SYNCED FROM EPIC_SERIES',
+                  'meta': names,
+                  'synopsis': 'Upload .mp4 episodes or rename folders inside EPIC_Series/ on GitHub—main tabs and episode rails update automatically.',
+                  'backdrop_gradient': 'linear-gradient(120deg, #1e1b4b 0%, #312e81 45%, #0f172a 100%)',
+                  'video_url': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'
+              })
+
+          catalog = {
+              'generated_at': datetime.now(timezone.utc).isoformat(),
+              'hero_slides': hero_slides,
+              'series': series_list
+          }
+          out_path.write_text(json.dumps(catalog, indent=2), encoding='utf-8')
+          print(f"Synced {len(series_list)} series and {len(all_episodes)} episodes.")
+          EOF
+
+      - name: Commit updated catalog.json if changed
+        run: |
+          if ! git diff --quiet src/config/catalog.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add src/config/catalog.json
+            git commit -m "chore: auto-sync EPIC_Series tabs and episodes"
+            git push
+          fi
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
