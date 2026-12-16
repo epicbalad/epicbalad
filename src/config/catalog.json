@@ -1,64 +1,15 @@
 {
-  "generated_at": "starter",
+  "generated_at": "2026-12-16T16:21:38.124144+00:00",
   "hero_slides": [
     {
       "id": "hero-epic-series",
       "title": "EpicAnime \u2014 Classical & Mythic Series",
       "badge": "AUTO-SYNCED FROM EPIC_SERIES",
-      "meta": "ALEXANDER \u2022 ILLIAD \u2022 ODESSEY \u2022 PERICLIS",
+      "meta": "EPIC_Series",
       "synopsis": "Upload .mp4 episodes or rename folders inside EPIC_Series/ on GitHub\u2014main tabs and episode rails update automatically.",
       "backdrop_gradient": "linear-gradient(120deg, #1e1b4b 0%, #312e81 45%, #0f172a 100%)",
       "video_url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
     }
   ],
-  "series": [
-    {
-      "id": "alexander",
-      "label": "ALEXANDER",
-      "folder": "EPIC_Series/ALEXANDER",
-      "subtabs": [
-        {
-          "id": "all-episodes",
-          "label": "All Episodes",
-          "episodes": []
-        }
-      ]
-    },
-    {
-      "id": "illiad",
-      "label": "ILLIAD",
-      "folder": "EPIC_Series/ILLIAD",
-      "subtabs": [
-        {
-          "id": "all-episodes",
-          "label": "All Episodes",
-          "episodes": []
-        }
-      ]
-    },
-    {
-      "id": "odessey",
-      "label": "ODESSEY",
-      "folder": "EPIC_Series/ODESSEY",
-      "subtabs": [
-        {
-          "id": "all-episodes",
-          "label": "All Episodes",
-          "episodes": []
-        }
-      ]
-    },
-    {
-      "id": "periclis",
-      "label": "PERICLIS",
-      "folder": "EPIC_Series/PERICLIS",
-      "subtabs": [
-        {
-          "id": "all-episodes",
-          "label": "All Episodes",
-          "episodes": []
-        }
-      ]
-    }
-  ]
+  "series": []
 }
